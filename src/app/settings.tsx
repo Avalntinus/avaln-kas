@@ -42,6 +42,7 @@ import { formatRp, formatSignedRp } from '@/lib/money';
 import { splitDaily } from '@/logic/rollover';
 import { makeThemedStyles, useTheme } from '@/theme/theme';
 import { radius, size, space, type, type Palette } from '@/theme/tokens';
+import { DayPicker } from '@/ui/day-picker';
 import { MoneyEditor } from '@/ui/money-editor';
 import { ScreenBody } from '@/ui/motion';
 
@@ -73,6 +74,7 @@ export default function SettingsScreen() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [editor, setEditor] = useState<EditorKey | null>(null);
+  const [pickingSweepDay, setPickingSweepDay] = useState(false);
   const [newCategory, setNewCategory] = useState('');
   const [busy, setBusy] = useState(false);
   const [aiKey, setAiKeyState] = useState<string | null>(null);
@@ -588,9 +590,15 @@ export default function SettingsScreen() {
               value={settings.savingsEnabled ? 'Aktif' : 'Nonaktif'}
               onPress={() => void save({ savingsEnabled: !settings.savingsEnabled })}
             />
+            <Row
+              label="Tanggal sweep"
+              value={`Tanggal ${settings.savingsSweepDay}`}
+              onPress={() => setPickingSweepDay(true)}
+            />
             <Text style={styles.sectionHint}>
-              Sisa bulan disapu ke tabungan setiap awal bulan (dieksekusi pada awal minggu pertama
-              setelah tanggal 1). Saldo minus tidak pernah disapu.
+              Sisa yang terbawa masuk disapu ke tabungan sekali sebulan pada tanggal pilihan. Kalau
+              app baru dibuka setelah tanggal itu, sweep tetap memakai tanggal tersebut. Saldo minus
+              tidak pernah disapu.
             </Text>
           </Section>
 
@@ -710,6 +718,19 @@ export default function SettingsScreen() {
             setEditor(null);
             if (key === 'weekly') void save({ weeklyBudget: amount });
             if (key === 'floor') void save({ debtFloor: amount });
+          }}
+        />
+      ) : null}
+
+      {pickingSweepDay ? (
+        <DayPicker
+          title="Tanggal sweep"
+          value={settings.savingsSweepDay}
+          hint="Bulan yang lebih pendek memakai hari terakhirnya."
+          onCancel={() => setPickingSweepDay(false)}
+          onSelect={(day) => {
+            setPickingSweepDay(false);
+            void save({ savingsSweepDay: day });
           }}
         />
       ) : null}

@@ -24,6 +24,8 @@ export interface Settings {
   savingsOffset: number;
   /** Target tabungan; 0 = belum diatur. */
   savingsTarget: number;
+  /** Tanggal sweep otomatis (1–31, mengikuti hari terakhir bulan pendek). */
+  savingsSweepDay: number;
 }
 
 export interface Category {
@@ -84,6 +86,7 @@ interface SettingsRow {
   last_sweep_period: string | null;
   savings_offset: number;
   savings_target: number;
+  savings_sweep_day: number;
 }
 
 interface CategoryRow {
@@ -136,6 +139,7 @@ const SETTINGS_COLUMNS = {
   lastSweepPeriod: 'last_sweep_period',
   savingsOffset: 'savings_offset',
   savingsTarget: 'savings_target',
+  savingsSweepDay: 'savings_sweep_day',
 } as const;
 
 type SettingsKey = keyof typeof SETTINGS_COLUMNS;
@@ -155,6 +159,7 @@ function mapSettings(row: SettingsRow): Settings {
     lastSweepPeriod: row.last_sweep_period,
     savingsOffset: row.savings_offset ?? 0,
     savingsTarget: row.savings_target ?? 0,
+    savingsSweepDay: row.savings_sweep_day ?? 1,
   };
 }
 
@@ -193,7 +198,7 @@ export async function getSettings(): Promise<Settings> {
   const row = await db.getFirstAsync<SettingsRow>(
     `SELECT id, daily_target, weekly_budget, week_start, debt_floor, currency,
             onboarded, started_on, theme_mode, savings_enabled, last_sweep_period,
-            savings_offset, savings_target
+            savings_offset, savings_target, savings_sweep_day
        FROM settings WHERE id = 1`,
   );
   if (!row) throw new Error('Settings belum terinisialisasi');
@@ -560,6 +565,7 @@ export async function exportBackup(): Promise<BackupFile> {
       lastSweepPeriod: settings.lastSweepPeriod,
       savingsOffset: settings.savingsOffset,
       savingsTarget: settings.savingsTarget,
+      savingsSweepDay: settings.savingsSweepDay,
     },
     categories: categories.map((category) => category.name),
     transactions: transactions.map((tx) => ({
@@ -624,7 +630,7 @@ export async function importBackup(backup: BackupFile): Promise<{ transactions: 
       `UPDATE settings
           SET daily_target = ?, weekly_budget = ?, week_start = ?, debt_floor = ?,
               theme_mode = ?, savings_enabled = ?, last_sweep_period = ?,
-              savings_offset = ?, savings_target = ?
+              savings_offset = ?, savings_target = ?, savings_sweep_day = ?
         WHERE id = 1`,
       backup.settings.dailyTarget,
       backup.settings.weeklyBudget,
@@ -635,6 +641,7 @@ export async function importBackup(backup: BackupFile): Promise<{ transactions: 
       backup.settings.lastSweepPeriod,
       backup.settings.savingsOffset,
       backup.settings.savingsTarget,
+      backup.settings.savingsSweepDay ?? 1,
     );
   });
 

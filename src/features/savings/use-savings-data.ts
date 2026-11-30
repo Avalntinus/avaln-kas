@@ -21,6 +21,8 @@ export interface SavingsData {
   /** Sisa minggu berjalan, batas maksimal untuk "Sisihkan". */
   weekRemaining: number;
   sweepEnabled: boolean;
+  /** Tanggal sweep otomatis (1–31). */
+  sweepDay: number;
   savingsTarget: number;
   /** Koreksi saldo (tidak memengaruhi jatah mingguan). */
   savingsOffset: number;
@@ -32,6 +34,7 @@ const EMPTY: SavingsData = {
   balance: 0,
   weekRemaining: 0,
   sweepEnabled: true,
+  sweepDay: 1,
   savingsTarget: 0,
   savingsOffset: 0,
   moves: [],
@@ -83,6 +86,7 @@ export function useSavingsData(): SavingsData & { refresh: () => void } {
         balance,
         weekRemaining: week.remaining,
         sweepEnabled: settings.savingsEnabled,
+        sweepDay: settings.savingsSweepDay,
         savingsTarget: settings.savingsTarget,
         savingsOffset: settings.savingsOffset,
         moves,

@@ -24,6 +24,8 @@ export interface BackupSettings {
   lastSweepPeriod: string | null;
   savingsOffset: number;
   savingsTarget: number;
+  /** Opsional: backup lama belum punya field ini. */
+  savingsSweepDay?: number;
 }
 
 export interface BackupTransaction {
@@ -115,6 +117,8 @@ export function parseBackup(input: string): BackupFile {
 
   const savingsOffset = readInt(settings.savingsOffset, 0);
   const savingsTarget = Math.max(0, readInt(settings.savingsTarget, 0));
+  const sweepDayRaw = readInt(settings.savingsSweepDay, 1);
+  const savingsSweepDay = Math.min(31, Math.max(1, sweepDayRaw));
 
   let debtFloor: number | null = null;
   if (settings.debtFloor !== null && settings.debtFloor !== undefined) {
@@ -184,6 +188,7 @@ export function parseBackup(input: string): BackupFile {
       lastSweepPeriod,
       savingsOffset,
       savingsTarget,
+      savingsSweepDay,
     },
     categories,
     transactions,

@@ -242,11 +242,17 @@ Aturan:
 - Tabungan (migrasi v6): `settings.savings_enabled`, `settings.last_sweep_period`,
   dan `transactions.is_savings`. Setoran = `expense` + `is_savings=1` (mengurangi
   jatah), penarikan = `income` + `is_savings=1` (menambah jatah). Saldo =
-  Σ setoran − Σ penarikan. Sweep otomatis sekali per bulan: tanggal eksekusi =
-  awal minggu pertama setelah tanggal 1, transfer diberi tanggal H-1 dari awal
-  minggu itu supaya minggu baru mulai bersih. Sisa minus tidak pernah disapu.
+  Σ setoran − Σ penarikan. Sweep otomatis sekali per bulan pada **tanggal pilihan
+  pengguna** (`settings.savings_sweep_day`, default 1). Transfer diberi tanggal
+  itu juga, dan jumlahnya = sisa yang terbawa masuk ke minggu tempat tanggal
+  tersebut. Bulan pendek memakai hari terakhir (31 → 28/29 di Februari). Sweep
+  yang telat (app baru dibuka setelah tanggalnya) tetap memakai tanggal pilihan,
+  bukan tanggal hari ini, dan tidak menagih bulan yang sudah lewat. Sisa minus
+  tidak pernah disapu.
 - Migrasi v7: `settings.savings_offset` (koreksi saldo, **tidak** mengubah jatah
   mingguan) dan `settings.savings_target`. Saldo = offset + Σ setoran − Σ tarik.
+- Migrasi v8: `settings.savings_sweep_day` (1–31, default 1) = tanggal sweep
+  tabungan. Backup lama tanpa field ini dianggap tanggal 1.
 - `settings.started_on` (migrasi v4) = tanggal app mulai dipakai. Minggu sebelum
   tanggal ini **tidak** diberi budget/rollover, supaya transaksi yang di-backdate
   ke minggu lalu tidak tiba-tiba memberi surplus. Migrasi v4 juga menghapus cache
