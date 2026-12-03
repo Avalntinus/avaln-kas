@@ -1,6 +1,7 @@
 import { BACKUP_APP, BACKUP_VERSION, type BackupFile } from '../lib/backup';
 import { addDays, todayISO, type ISODate } from '../lib/date';
 import { splitDaily } from '../logic/rollover';
+import type { SweepCycle } from '../logic/savings';
 import type { ThemeMode } from '../theme/tokens';
 import type { SpendMap } from '../logic/rollover';
 import { getDb } from './index';
@@ -26,6 +27,8 @@ export interface Settings {
   savingsTarget: number;
   /** Tanggal sweep otomatis (1–31, mengikuti hari terakhir bulan pendek). */
   savingsSweepDay: number;
+  /** Irama sweep: tiap minggu atau tiap bulan. */
+  savingsSweepCycle: SweepCycle;
 }
 
 export interface Category {
@@ -87,6 +90,7 @@ interface SettingsRow {
   savings_offset: number;
   savings_target: number;
   savings_sweep_day: number;
+  savings_sweep_cycle: string;
 }
 
 interface CategoryRow {
@@ -140,6 +144,7 @@ const SETTINGS_COLUMNS = {
   savingsOffset: 'savings_offset',
   savingsTarget: 'savings_target',
   savingsSweepDay: 'savings_sweep_day',
+  savingsSweepCycle: 'savings_sweep_cycle',
 } as const;
 
 type SettingsKey = keyof typeof SETTINGS_COLUMNS;
@@ -160,6 +165,7 @@ function mapSettings(row: SettingsRow): Settings {
     savingsOffset: row.savings_offset ?? 0,
     savingsTarget: row.savings_target ?? 0,
     savingsSweepDay: row.savings_sweep_day ?? 1,
+    savingsSweepCycle: row.savings_sweep_cycle === 'week' ? 'week' : 'month',
   };
 }
 
@@ -198,7 +204,7 @@ export async function getSettings(): Promise<Settings> {
   const row = await db.getFirstAsync<SettingsRow>(
     `SELECT id, daily_target, weekly_budget, week_start, debt_floor, currency,
             onboarded, started_on, theme_mode, savings_enabled, last_sweep_period,
-            savings_offset, savings_target, savings_sweep_day
+            savings_offset, savings_target, savings_sweep_day, savings_sweep_cycle
        FROM settings WHERE id = 1`,
   );
   if (!row) throw new Error('Settings belum terinisialisasi');
@@ -499,6 +505,16 @@ export async function applySavingsSweep(input: {
   const now = Date.now();
 
   await db.withTransactionAsync(async () => {
+    // Klaim periode dulu. Kalau layar lain sudah menyapu periode yang sama,
+    // changes = 0 dan tidak ada transfer kedua.
+    const claim = await db.runAsync(
+      `UPDATE settings SET last_sweep_period = ?
+        WHERE id = 1 AND COALESCE(last_sweep_period, '') <> ?`,
+      input.period,
+      input.period,
+    );
+    if (claim.changes === 0) return;
+
     if (input.amount > 0) {
       await db.runAsync(
         `INSERT INTO transactions
@@ -512,7 +528,6 @@ export async function applySavingsSweep(input: {
       );
     }
 
-    await db.runAsync('UPDATE settings SET last_sweep_period = ? WHERE id = 1', input.period);
     await db.runAsync('DELETE FROM weeks WHERE week_start >= ?', addDays(input.date, -6));
   });
 }
@@ -566,6 +581,7 @@ export async function exportBackup(): Promise<BackupFile> {
       savingsOffset: settings.savingsOffset,
       savingsTarget: settings.savingsTarget,
       savingsSweepDay: settings.savingsSweepDay,
+      savingsSweepCycle: settings.savingsSweepCycle,
     },
     categories: categories.map((category) => category.name),
     transactions: transactions.map((tx) => ({
@@ -630,7 +646,8 @@ export async function importBackup(backup: BackupFile): Promise<{ transactions: 
       `UPDATE settings
           SET daily_target = ?, weekly_budget = ?, week_start = ?, debt_floor = ?,
               theme_mode = ?, savings_enabled = ?, last_sweep_period = ?,
-              savings_offset = ?, savings_target = ?, savings_sweep_day = ?
+              savings_offset = ?, savings_target = ?, savings_sweep_day = ?,
+              savings_sweep_cycle = ?
         WHERE id = 1`,
       backup.settings.dailyTarget,
       backup.settings.weeklyBudget,
@@ -642,6 +659,7 @@ export async function importBackup(backup: BackupFile): Promise<{ transactions: 
       backup.settings.savingsOffset,
       backup.settings.savingsTarget,
       backup.settings.savingsSweepDay ?? 1,
+      backup.settings.savingsSweepCycle ?? 'month',
     );
   });
 

@@ -23,6 +23,7 @@ export default function SavingsScreen() {
     weekRemaining,
     sweepEnabled,
     sweepDay,
+    sweepCycle,
     savingsTarget,
     savingsOffset,
     moves,
@@ -104,9 +105,11 @@ export default function SavingsScreen() {
         <Text style={[styles.label, styles.heroLabel]}>Saldo tabungan</Text>
         <AmountText value={balance} variant="display" style={styles.heroAmount} />
         <Text style={styles.subline}>
-          {sweepEnabled
-            ? `Sweep otomatis aktif tiap tanggal ${sweepDay}.`
-            : 'Sweep otomatis dimatikan.'}
+          {!sweepEnabled
+            ? 'Sweep otomatis dimatikan.'
+            : sweepCycle === 'week'
+              ? 'Sweep otomatis aktif tiap awal minggu.'
+              : `Sweep otomatis aktif tiap tanggal ${sweepDay}.`}
         </Text>
 
         {savingsTarget > 0 ? (

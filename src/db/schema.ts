@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 export const DATABASE_NAME = 'budgeting.db';
-export const DATABASE_VERSION = 8;
+export const DATABASE_VERSION = 9;
 
 const MIGRATION_1 = `
 PRAGMA journal_mode = WAL;
@@ -106,6 +106,11 @@ const MIGRATION_8 = `
 ALTER TABLE settings ADD COLUMN savings_sweep_day INTEGER NOT NULL DEFAULT 1;
 `;
 
+const MIGRATION_9 = `
+ALTER TABLE settings ADD COLUMN savings_sweep_cycle TEXT NOT NULL DEFAULT 'month'
+  CHECK (savings_sweep_cycle IN ('week', 'month'));
+`;
+
 export const MIGRATIONS: readonly string[] = [
   MIGRATION_1,
   MIGRATION_2,
@@ -115,6 +120,7 @@ export const MIGRATIONS: readonly string[] = [
   MIGRATION_6,
   MIGRATION_7,
   MIGRATION_8,
+  MIGRATION_9,
 ];
 
 export async function migrate(db: SQLiteDatabase): Promise<void> {

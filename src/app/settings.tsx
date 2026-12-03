@@ -38,6 +38,7 @@ import { isNewerVersion } from '@/features/update/version';
 import { pinBudgetWidget } from '@/features/widget/pin';
 import { parseBackup } from '@/lib/backup';
 import { todayISO } from '@/lib/date';
+import { sweepCheckpoint } from '@/logic/savings';
 import { formatRp, formatSignedRp } from '@/lib/money';
 import { splitDaily } from '@/logic/rollover';
 import { makeThemedStyles, useTheme } from '@/theme/theme';
@@ -50,6 +51,11 @@ const THEME_OPTIONS = [
   { value: 'system' as const, label: 'Sistem' },
   { value: 'light' as const, label: 'Terang' },
   { value: 'dark' as const, label: 'Gelap' },
+];
+
+const SWEEP_CYCLES = [
+  { value: 'week' as const, label: 'Mingguan' },
+  { value: 'month' as const, label: 'Bulanan' },
 ];
 
 const WEEKDAYS = [
@@ -590,16 +596,59 @@ export default function SettingsScreen() {
               value={settings.savingsEnabled ? 'Aktif' : 'Nonaktif'}
               onPress={() => void save({ savingsEnabled: !settings.savingsEnabled })}
             />
-            <Row
-              label="Tanggal sweep"
-              value={`Tanggal ${settings.savingsSweepDay}`}
-              onPress={() => setPickingSweepDay(true)}
-            />
-            <Text style={styles.sectionHint}>
-              Sisa yang terbawa masuk disapu ke tabungan sekali sebulan pada tanggal pilihan. Kalau
-              app baru dibuka setelah tanggal itu, sweep tetap memakai tanggal tersebut. Saldo minus
-              tidak pernah disapu.
-            </Text>
+            {settings.savingsEnabled ? (
+              <>
+                <View style={styles.chips}>
+                  {SWEEP_CYCLES.map((option) => {
+                    const selected = option.value === settings.savingsSweepCycle;
+                    return (
+                      <Pressable
+                        key={option.value}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        onPress={() =>
+                          void save({
+                            savingsSweepCycle: option.value,
+                            // Ganti irama tidak memindahkan uang; periode berjalan
+                            // dianggap sudah disapu.
+                            lastSweepPeriod: sweepCheckpoint(
+                              option.value,
+                              todayISO(),
+                              settings.weekStart,
+                            ),
+                          })
+                        }
+                        style={[styles.chip, selected && styles.chipSelected]}
+                      >
+                        <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
+                          {option.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {settings.savingsSweepCycle === 'month' ? (
+                  <Row
+                    label="Tanggal sweep"
+                    value={`Tanggal ${settings.savingsSweepDay}`}
+                    onPress={() => setPickingSweepDay(true)}
+                  />
+                ) : null}
+
+                <Text style={styles.sectionHint}>
+                  {settings.savingsSweepCycle === 'week'
+                    ? 'Sisa minggu disapu ke tabungan saat minggu berganti, bertanggal hari terakhir minggu itu. Minggu baru mulai dari jatah penuh, jadi tidak ada bantalan untuk minggu berikutnya.'
+                    : 'Sisa yang terbawa masuk disapu ke tabungan sekali sebulan pada tanggal pilihan. Kalau app baru dibuka setelah tanggal itu, sweep tetap memakai tanggal tersebut.'}{' '}
+                  Saldo minus tidak pernah disapu.
+                </Text>
+              </>
+            ) : (
+              <Text style={styles.sectionHint}>
+                Sweep otomatis dimatikan. Saldo tabungan hanya berubah lewat Sisihkan, Tarik, atau
+                koreksi saldo.
+              </Text>
+            )}
           </Section>
 
           <Section title="AI (opsional)">

@@ -1,26 +1,46 @@
 import { applySavingsSweep, resolveRolloverIn, type Settings } from '@/db/repo';
-import { startOfWeek, type ISODate } from '@/lib/date';
+import { addDays, startOfWeek, type ISODate } from '@/lib/date';
 import type { BudgetSettings, WeekStartDay } from '@/logic/rollover';
-import { checkSweep } from '@/logic/savings';
+import { checkSweep, checkWeeklySweep } from '@/logic/savings';
 import { closePastWeeks } from '@/logic/weeks';
 
 /**
- * Sweep tabungan otomatis: sekali per bulan pada tanggal pilihan pengguna.
- * Yang disapu adalah sisa yang terbawa masuk ke minggu tempat tanggal itu
- * berada, dan transfernya diberi tanggal sweep itu sendiri — bukan tanggal
- * saat app kebetulan dibuka.
+ * Sweep tabungan otomatis, sekali per periode:
+ *
+ * - `week`: sisa minggu sebelumnya, ditransfer pada hari terakhir minggu itu.
+ * - `month`: sisa yang terbawa masuk ke minggu tempat tanggal pilihan.
+ *
+ * Keduanya memakai tanggal jatuh tempo yang tetap (bukan tanggal app dibuka),
+ * dan tidak pernah menyapu saldo minus.
  */
 export async function maybeSweepSavings(settings: Settings, today: ISODate): Promise<void> {
-  const check = checkSweep({
-    today,
-    sweepDay: settings.savingsSweepDay,
-    enabled: settings.savingsEnabled,
-    lastSweepPeriod: settings.lastSweepPeriod,
-  });
+  const enabled = settings.savingsEnabled;
+  const lastSweepPeriod = settings.lastSweepPeriod;
+
+  const check =
+    settings.savingsSweepCycle === 'week'
+      ? checkWeeklySweep({
+          today,
+          weekStart: settings.weekStart,
+          startedOn: settings.startedOn,
+          enabled,
+          lastSweepPeriod,
+        })
+      : checkSweep({
+          today,
+          sweepDay: settings.savingsSweepDay,
+          enabled,
+          lastSweepPeriod,
+        });
+
   if (!check.due) return;
 
-  const weekStart = startOfWeek(check.date, settings.weekStart);
-  const rollover = await resolveRolloverIn(weekStart);
+  const sweptWeek = startOfWeek(check.date, settings.weekStart);
+  // Mingguan: sisa keluar dari minggu yang disapu. Bulanan: sisa yang masuk ke
+  // minggu tempat tanggal sweep, karena transfernya mendarat di minggu itu.
+  const rolloverFrom = settings.savingsSweepCycle === 'week' ? addDays(sweptWeek, 7) : sweptWeek;
+
+  const rollover = await resolveRolloverIn(rolloverFrom);
   const amount = Math.max(0, Math.round(rollover));
 
   await applySavingsSweep({ period: check.period, amount, date: check.date });

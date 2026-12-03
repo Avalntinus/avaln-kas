@@ -26,7 +26,7 @@ SQLite device, backup lewat file JSON.
   plus sisihkan/tarik manual, **target**, dan **sesuaikan saldo** (koreksi tanpa
   mengubah jatah mingguan)
 - **Ringkasan bulanan** — pengeluaran per kategori, pemasukan, tabungan, selisih
-- **Sweep tabungan** — tanggalnya bisa diatur (default tiap tanggal 1)
+- **Sweep tabungan** — mingguan (tiap minggu berganti) atau bulanan (tanggal bebas)
 - **Pembaruan dari dalam app** — cek rilis GitHub, unduh, lalu dialog Install
 - **Widget home screen** — sisa hari ini & minggu ini, bisa di-resize, tombol
   **Tutup/Lihat** untuk menyembunyikan saldo; tambahkan dari Setelan → Tampilan

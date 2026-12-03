@@ -23,6 +23,8 @@ export interface SavingsData {
   sweepEnabled: boolean;
   /** Tanggal sweep otomatis (1–31). */
   sweepDay: number;
+  /** Irama sweep: tiap minggu atau tiap bulan. */
+  sweepCycle: 'week' | 'month';
   savingsTarget: number;
   /** Koreksi saldo (tidak memengaruhi jatah mingguan). */
   savingsOffset: number;
@@ -35,6 +37,7 @@ const EMPTY: SavingsData = {
   weekRemaining: 0,
   sweepEnabled: true,
   sweepDay: 1,
+  sweepCycle: 'month',
   savingsTarget: 0,
   savingsOffset: 0,
   moves: [],
@@ -87,6 +90,7 @@ export function useSavingsData(): SavingsData & { refresh: () => void } {
         weekRemaining: week.remaining,
         sweepEnabled: settings.savingsEnabled,
         sweepDay: settings.savingsSweepDay,
+        sweepCycle: settings.savingsSweepCycle,
         savingsTarget: settings.savingsTarget,
         savingsOffset: settings.savingsOffset,
         moves,

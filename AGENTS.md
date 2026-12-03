@@ -253,6 +253,13 @@ Aturan:
   mingguan) dan `settings.savings_target`. Saldo = offset + Σ setoran − Σ tarik.
 - Migrasi v8: `settings.savings_sweep_day` (1–31, default 1) = tanggal sweep
   tabungan. Backup lama tanpa field ini dianggap tanggal 1.
+- Migrasi v9: `settings.savings_sweep_cycle` = `'month'` (default) atau `'week'`.
+  Irama `week` menyapu sisa minggu sebelumnya, transfer bertanggal hari terakhir
+  minggu itu, jadi minggu baru mulai dari nol. Mengganti irama menulis checkpoint
+  `last_sweep_period` (`sweepCheckpoint`) supaya periode berjalan tidak disapu dua
+  kali oleh dua irama berbeda. `applySavingsSweep` mengklaim periode di dalam
+  transaksi; kalau layar lain sudah mengklaim (`changes = 0`), transfer kedua
+  dibatalkan.
 - `settings.started_on` (migrasi v4) = tanggal app mulai dipakai. Minggu sebelum
   tanggal ini **tidak** diberi budget/rollover, supaya transaksi yang di-backdate
   ke minggu lalu tidak tiba-tiba memberi surplus. Migrasi v4 juga menghapus cache
