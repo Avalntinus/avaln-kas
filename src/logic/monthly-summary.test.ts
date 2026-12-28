@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { summarizeMonth } from './monthly-summary';
+import {
+  monthExpenseDelta,
+  summarizeMonth,
+  transactionsInCategory,
+} from './monthly-summary';
 
 const rows = [
   { kind: 'expense' as const, amount: 25000, isSavings: false, categoryName: 'Makan' },
@@ -24,11 +28,11 @@ describe('summarizeMonth', () => {
     });
   });
 
-  it('mengelompokkan pengeluaran per kategori dan mengurutkan terbesar', () => {
+  it('mengelompokkan pengeluaran per kategori beserta jumlah transaksinya', () => {
     expect(summarizeMonth(rows).categories).toEqual([
-      { name: 'Makan', amount: 40000 },
-      { name: 'Transport', amount: 10000 },
-      { name: 'Tanpa kategori', amount: 5000 },
+      { name: 'Makan', amount: 40000, count: 2 },
+      { name: 'Transport', amount: 10000, count: 1 },
+      { name: 'Tanpa kategori', amount: 5000, count: 1 },
     ]);
   });
 
@@ -42,5 +46,25 @@ describe('summarizeMonth', () => {
       count: 0,
       categories: [],
     });
+  });
+});
+
+describe('monthExpenseDelta', () => {
+  it('mengembalikan null bila bulan sebelumnya nol', () => {
+    expect(monthExpenseDelta(50000, 0)).toBeNull();
+  });
+
+  it('menghitung kenaikan, penurunan, dan sama persis', () => {
+    expect(monthExpenseDelta(125000, 100000)).toEqual({ diff: 25000, percent: 25 });
+    expect(monthExpenseDelta(70000, 100000)).toEqual({ diff: -30000, percent: -30 });
+    expect(monthExpenseDelta(100000, 100000)).toEqual({ diff: 0, percent: 0 });
+  });
+});
+
+describe('transactionsInCategory', () => {
+  it('mengambil transaksi konsumsi sesuai kategori dan mengabaikan tabungan/pemasukan', () => {
+    expect(transactionsInCategory(rows, 'Makan')).toHaveLength(2);
+    expect(transactionsInCategory(rows, 'Tanpa kategori')).toHaveLength(1);
+    expect(transactionsInCategory(rows, 'Lainnya')).toEqual([]);
   });
 });

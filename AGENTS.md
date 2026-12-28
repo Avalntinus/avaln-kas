@@ -3,8 +3,8 @@
 Ketentuan kerja untuk **semua** agent AI (Antigravity, OpenCode, Copilot, Cursor, Codex).
 File ini otomatis dibaca agent. Baca sampai habis sebelum mengubah kode.
 
-Nama app: **Avaln Kas** · Terakhir diperbarui: 2026-11-23
-Status: **Batch A + B selesai, onboarding ada, Batch C (AI) belum**
+Nama app: **Avaln Kas** · Terakhir diperbarui: 2026-12-28
+Status: **v0.8.0 aktif — DB v9, 104 test hijau (termasuk integrasi SQLite), Batch 1 & 2 siap**
 
 ---
 
@@ -373,9 +373,9 @@ dan splash gelap di `app.json` wajib memakai nilai yang sama.
   dan translateY (native driver) dan menghormati Reduce motion. Jangan memakai
   `react-native-reanimated` di sini: repo tidak punya `babel.config.js`, jadi
   worklet belum dikonfigurasi.
-- **Daftar panjang pakai `FlatList`**, bukan `ScrollView` + `.map` (Riwayat 70
-  hari). Widget hanya di-refresh saat perlu; jangan menaruh query DB di
-  `render` widget.
+- **Daftar panjang pakai `FlatList`**, bukan `ScrollView` + `.map` (Riwayat paginasi
+  60/halaman tanpa batas 70 hari). Widget hanya di-refresh saat perlu; jangan menaruh
+  query DB di `render` widget.
 - Setelah menambah **route baru** atau mengubah file yang di-cache, Fast Refresh
   kadang tetap menyajikan bundle lama. Reload penuh: force-stop Expo Go lalu buka
   ulang deep link (atau dev menu → Reload).
@@ -383,12 +383,17 @@ dan splash gelap di `app.json` wajib memakai nilai yang sama.
 ## 11. Status & backlog
 
 Selesai: nama **Avaln Kas** + identitas teknis, scaffold, tokens, money/date, rollover,
-DB v7 (`kind`, `onboarded`, `started_on`, `theme_mode`, tabungan + offset/target),
-layar sambutan, Home, Tambah, Riwayat, Rincian minggu, Tambah cepat (lokal + AI),
-**tabungan** (sweep, target, koreksi saldo), **ringkasan bulanan**, **dark mode**,
-**widget Android**, Settings, kategori CRUD, backup JSON, tutup minggu otomatis.
-**81 test hijau** (rollover, perencana minggu, parser tambah cepat, jadwal sweep,
-ringkasan bulanan, tanggal, validator backup & AI).
+DB v9 (`kind`, `onboarded`, `started_on`, `theme_mode`, tabungan + offset/target + tanggal
+& irama sweep mingguan/bulanan), layar sambutan, Home, Tambah (pemilih tanggal kalender
+bebas + deteksi tabungan), Riwayat (cari, filter jenis/kategori, paginasi penuh), Rincian
+minggu (navigasi antar minggu `‹ ›`), Tambah cepat (lokal + AI), **tabungan** (sweep,
+target, koreksi saldo), **ringkasan bulanan** (drill-down kategori + selisih bulan lalu),
+**dark mode**, **widget Android** (meter dinamis + tombol cepat `+`), Settings, kategori
+CRUD, backup JSON (termasuk `startedOn` & `lastSweepPeriod` mingguan), tutup minggu
+otomatis kronologis, in-app updater.
+**104 test hijau** (rollover, perencana minggu, parser tambah cepat, jadwal sweep,
+ringkasan bulanan + delta/drill-down, tanggal, validator backup & AI, integrasi SQLite
+`repo` + `queryTransactions` + `closePastWeeks`).
 Sudah diuji native di emulator: onboarding → pengeluaran → pemasukan → riwayat →
 rincian minggu → tambah cepat (lokal) → AI menolak key palsu dengan pesan benar.
 

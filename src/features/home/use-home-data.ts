@@ -57,6 +57,19 @@ export function useHomeData(): HomeData {
         try {
           const today = todayISO();
           const settings = await getSettings();
+
+          // Jangan bekukan minggu atau jalankan sweep sebelum onboarding selesai.
+          if (!settings.onboarded) {
+            if (cancelled) return;
+            setData({
+              ...EMPTY,
+              loading: false,
+              today,
+              needsSetup: true,
+            });
+            return;
+          }
+
           const weekStartDate = startOfWeek(today, settings.weekStart);
 
           const budgetSettings: BudgetSettings = {

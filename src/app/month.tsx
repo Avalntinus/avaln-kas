@@ -2,10 +2,17 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { listTransactionsBetween } from '@/db/repo';
-import { addMonths, formatMonthYear, monthEnd, todayISO } from '@/lib/date';
+import { listTransactionsBetween, type Transaction } from '@/db/repo';
+import { addMonths, formatMonthYear, formatShortDate, monthEnd, todayISO } from '@/lib/date';
+import { transactionLabel } from '@/lib/labels';
 import { formatRp, formatSignedRp } from '@/lib/money';
-import { summarizeMonth, type MonthSummary } from '@/logic/monthly-summary';
+import {
+  monthExpenseDelta,
+  summarizeMonth,
+  transactionsInCategory,
+  type MonthDelta,
+  type MonthSummary,
+} from '@/logic/monthly-summary';
 import { makeThemedStyles } from '@/theme/theme';
 import { radius, size, space, type, type Palette } from '@/theme/tokens';
 import { AmountText } from '@/ui/amount-text';
@@ -16,6 +23,9 @@ export default function MonthScreen() {
   const styles = useStyles();
   const [offset, setOffset] = useState(0);
   const [summary, setSummary] = useState<MonthSummary | null>(null);
+  const [delta, setDelta] = useState<MonthDelta | null>(null);
+  const [monthRows, setMonthRows] = useState<Transaction[]>([]);
+  const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
   const [month, setMonth] = useState(addMonths(todayISO(), 0));
 
   useFocusEffect(
@@ -25,10 +35,22 @@ export default function MonthScreen() {
       (async () => {
         const start = addMonths(todayISO(), offset);
         const end = monthEnd(start);
-        const rows = await listTransactionsBetween(start, end);
+        const prevStart = addMonths(start, -1);
+        const prevEnd = monthEnd(prevStart);
+
+        const [rows, prevRows] = await Promise.all([
+          listTransactionsBetween(start, end),
+          listTransactionsBetween(prevStart, prevEnd),
+        ]);
         if (cancelled) return;
+
+        const currentSummary = summarizeMonth(rows);
+        const previousSummary = summarizeMonth(prevRows);
+
         setMonth(start);
-        setSummary(summarizeMonth(rows));
+        setMonthRows(rows);
+        setSummary(currentSummary);
+        setDelta(monthExpenseDelta(currentSummary.expense, previousSummary.expense));
       })();
 
       return () => {
@@ -36,6 +58,11 @@ export default function MonthScreen() {
       };
     }, [offset]),
   );
+
+  function shiftMonth(nextOffset: number) {
+    setOffset(nextOffset);
+    setExpandedCategory(null);
+  }
 
   const maxCategory = summary?.categories[0]?.amount ?? 0;
 
@@ -54,7 +81,7 @@ export default function MonthScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Bulan sebelumnya"
-            onPress={() => setOffset((value) => value - 1)}
+            onPress={() => shiftMonth(offset - 1)}
             hitSlop={space.md}
             style={styles.navButton}
           >
@@ -64,7 +91,7 @@ export default function MonthScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Bulan berikutnya"
-            onPress={() => setOffset((value) => Math.min(0, value + 1))}
+            onPress={() => shiftMonth(Math.min(0, offset + 1))}
             disabled={offset >= 0}
             hitSlop={space.md}
             style={styles.navButton}
@@ -84,6 +111,21 @@ export default function MonthScreen() {
             <Text style={styles.subline}>
               {`${summary.count} transaksi · masuk ${formatRp(summary.income)}`}
             </Text>
+            {delta ? (
+              <Text
+                style={[
+                  styles.delta,
+                  delta.diff > 0 && styles.negative,
+                  delta.diff < 0 && styles.positive,
+                ]}
+              >
+                {delta.diff === 0
+                  ? 'Sama seperti bulan lalu'
+                  : delta.diff > 0
+                    ? `Naik ${formatRp(delta.diff)} (+${delta.percent}%) dari bulan lalu`
+                    : `Turun ${formatRp(Math.abs(delta.diff))} (${delta.percent}%) dari bulan lalu`}
+              </Text>
+            ) : null}
 
             <View style={styles.facts}>
               <Fact label="Pemasukan" value={formatRp(summary.income)} tone="accent" />
@@ -102,22 +144,67 @@ export default function MonthScreen() {
 
             <View style={styles.sectionHeader}>
               <Text style={styles.label}>Per kategori</Text>
-              <Text style={styles.caption}>pengeluaran</Text>
+              <Text style={styles.caption}>ketuk untuk rincian</Text>
             </View>
 
-            {summary.categories.map((category) => (
-              <View key={category.name} style={styles.category}>
-                <View style={styles.categoryTop}>
-                  <Text style={styles.categoryName}>{category.name}</Text>
-                  <AmountText value={category.amount} variant="meta" />
+            {summary.categories.map((category) => {
+              const expanded = expandedCategory === category.name;
+              const items = expanded ? transactionsInCategory(monthRows, category.name) : [];
+
+              return (
+                <View key={category.name} style={styles.category}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded }}
+                    onPress={() => setExpandedCategory(expanded ? null : category.name)}
+                    style={({ pressed }) => [pressed && styles.pressed]}
+                  >
+                    <View style={styles.categoryTop}>
+                      <Text style={styles.categoryName}>
+                        {`${category.name} `}
+                        <Text style={styles.categoryCount}>{`· ${category.count}`}</Text>
+                      </Text>
+                      <View style={styles.categoryRight}>
+                        <AmountText value={category.amount} variant="meta" />
+                        <Text style={styles.chevron}>{expanded ? '⌄' : '›'}</Text>
+                      </View>
+                    </View>
+                    <Meter
+                      ratio={maxCategory > 0 ? category.amount / maxCategory : 0}
+                      zone="accent"
+                      height={4}
+                    />
+                  </Pressable>
+
+                  {expanded ? (
+                    <View style={styles.drillList}>
+                      {items.map((tx, index) => (
+                        <Pressable
+                          key={tx.id}
+                          accessibilityRole="button"
+                          onPress={() =>
+                            router.push({ pathname: '/add', params: { id: String(tx.id) } })
+                          }
+                          style={({ pressed }) => [
+                            styles.drillRow,
+                            index > 0 && styles.drillRowBorder,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <View style={styles.drillMain}>
+                            <Text style={styles.drillNote} numberOfLines={1}>
+                              {transactionLabel(tx)}
+                            </Text>
+                            <Text style={styles.drillDate}>{formatShortDate(tx.localDate)}</Text>
+                          </View>
+                          <AmountText value={tx.amount} variant="meta" />
+                        </Pressable>
+                      ))}
+                    </View>
+                  ) : null}
                 </View>
-                <Meter
-                  ratio={maxCategory > 0 ? category.amount / maxCategory : 0}
-                  zone="accent"
-                  height={4}
-                />
-              </View>
-            ))}
+              );
+            })}
           </>
         )}
       </ScrollView>
@@ -137,7 +224,7 @@ function Fact({
   const styles = useStyles();
   return (
     <View style={styles.factRow}>
-      <Text style={styles.muted}>{label}</Text>
+      <Text style={styles.factLabel}>{label}</Text>
       <Text
         style={[
           styles.factValue,
@@ -212,14 +299,24 @@ const useStyles = makeThemedStyles((c: Palette) =>
       color: c.ink2,
       marginTop: space.xs,
     },
+    delta: {
+      ...type.meta,
+      fontSize: 13,
+      color: c.ink3,
+      marginTop: space.xs,
+    },
     facts: {
       marginTop: space.lg,
-      gap: 2,
+      gap: space.sm,
     },
     factRow: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+    },
+    factLabel: {
+      ...type.meta,
+      color: c.ink2,
     },
     factValue: {
       ...type.meta,
@@ -255,10 +352,59 @@ const useStyles = makeThemedStyles((c: Palette) =>
       alignItems: 'center',
       justifyContent: 'space-between',
       marginBottom: space.xs,
+      minHeight: 28,
     },
     categoryName: {
       ...type.body,
       color: c.ink,
+    },
+    categoryCount: {
+      ...type.meta,
+      fontSize: 13,
+      color: c.ink3,
+    },
+    categoryRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.xs,
+    },
+    chevron: {
+      ...type.meta,
+      color: c.ink3,
+      marginTop: -2,
+    },
+    pressed: {
+      opacity: 0.6,
+    },
+    drillList: {
+      marginTop: space.sm,
+      paddingLeft: space.md,
+      borderLeftWidth: size.hairline,
+      borderLeftColor: c.hairline,
+    },
+    drillRow: {
+      minHeight: size.touch,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: space.md,
+    },
+    drillRowBorder: {
+      borderTopWidth: size.hairline,
+      borderTopColor: c.hairline,
+    },
+    drillMain: {
+      flexShrink: 1,
+    },
+    drillNote: {
+      ...type.meta,
+      color: c.ink,
+    },
+    drillDate: {
+      ...type.meta,
+      fontSize: 12,
+      color: c.ink3,
+      marginTop: 2,
     },
     muted: {
       ...type.meta,

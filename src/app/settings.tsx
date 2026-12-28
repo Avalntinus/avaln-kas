@@ -3,9 +3,9 @@ import { clearAiKey, getAiKey, setAiKey } from '@/ai/key';
 import * as Application from 'expo-application';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import * as Sharing from 'expo-sharing';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import {
   Alert,
   Linking,
@@ -36,6 +36,7 @@ import { downloadAndInstall, openInstallPermission } from '@/features/update/ins
 import { fetchLatestRelease, type LatestRelease } from '@/features/update/release';
 import { isNewerVersion } from '@/features/update/version';
 import { pinBudgetWidget } from '@/features/widget/pin';
+import { refreshBudgetWidget } from '@/features/widget/refresh';
 import { parseBackup } from '@/lib/backup';
 import { todayISO } from '@/lib/date';
 import { sweepCheckpoint } from '@/logic/savings';
@@ -76,7 +77,7 @@ function messageOf(error: unknown): string {
 
 export default function SettingsScreen() {
   const styles = useStyles();
-  const { colors, mode, setMode } = useTheme();
+  const { colors, mode, setMode, syncMode } = useTheme();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [editor, setEditor] = useState<EditorKey | null>(null);
@@ -96,36 +97,46 @@ export default function SettingsScreen() {
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [nextSettings, nextCategories] = await Promise.all([getSettings(), listCategories()]);
+    const [nextSettings, nextCategories, storedKey, nextBalance] = await Promise.all([
+      getSettings(),
+      listCategories(),
+      getAiKey(),
+      getSavingsBalance(),
+    ]);
     setSettings(nextSettings);
     setCategories(nextCategories);
+    setAiKeyState(storedKey);
+    setSavingsBalance(nextBalance);
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
 
-    (async () => {
-      const [nextSettings, nextCategories, storedKey, nextBalance] = await Promise.all([
-        getSettings(),
-        listCategories(),
-        getAiKey(),
-        getSavingsBalance(),
-      ]);
-      if (cancelled) return;
-      setSettings(nextSettings);
-      setCategories(nextCategories);
-      setAiKeyState(storedKey);
-      setSavingsBalance(nextBalance);
-    })();
+      (async () => {
+        const [nextSettings, nextCategories, storedKey, nextBalance] = await Promise.all([
+          getSettings(),
+          listCategories(),
+          getAiKey(),
+          getSavingsBalance(),
+        ]);
+        if (cancelled) return;
+        setSettings(nextSettings);
+        setCategories(nextCategories);
+        setAiKeyState(storedKey);
+        setSavingsBalance(nextBalance);
+      })();
 
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+      return () => {
+        cancelled = true;
+      };
+    }, []),
+  );
 
   async function save(patch: Parameters<typeof updateSettings>[0]) {
     const next = await updateSettings(patch);
     setSettings(next);
+    void refreshBudgetWidget();
   }
 
   async function handleAddCategory() {
@@ -316,7 +327,9 @@ export default function SettingsScreen() {
               setBusy(true);
               try {
                 const result = await importBackup(backup);
+                syncMode(backup.settings.themeMode);
                 await load();
+                void refreshBudgetWidget();
                 Alert.alert('Selesai', `${result.transactions} transaksi berhasil dipulihkan.`);
               } catch (error) {
                 Alert.alert('Gagal import', messageOf(error));
@@ -343,6 +356,8 @@ export default function SettingsScreen() {
           style: 'destructive',
           onPress: async () => {
             await deleteAllTransactions();
+            await load();
+            void refreshBudgetWidget();
             Alert.alert('Selesai', 'Semua transaksi sudah dihapus.');
           },
         },

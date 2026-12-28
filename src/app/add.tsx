@@ -11,10 +11,12 @@ import {
   type Category,
   type TransactionKind,
 } from '@/db/repo';
+import { refreshBudgetWidget } from '@/features/widget/refresh';
 import { addDays, formatDayMonth, todayISO, type ISODate } from '@/lib/date';
 import { digitsToAmount, formatRp, normalizeNote } from '@/lib/money';
 import { makeThemedStyles, useTheme } from '@/theme/theme';
 import { radius, size, space, type, type Palette } from '@/theme/tokens';
+import { DatePicker } from '@/ui/date-picker';
 import { MoneyPad } from '@/ui/money-pad';
 import { ScreenBody } from '@/ui/motion';
 
@@ -39,12 +41,14 @@ export default function AddScreen() {
   const editingId = params.id ? Number(params.id) : null;
 
   const [kind, setKind] = useState<TransactionKind>('expense');
+  const [isSavings, setIsSavings] = useState(false);
   const [localDate, setLocalDate] = useState<ISODate>(todayISO());
   const [occurredAt, setOccurredAt] = useState<number>(nowMs);
   const [digits, setDigits] = useState('');
   const [note, setNote] = useState('');
   const [categories, setCategories] = useState<Category[]>([]);
   const [categoryId, setCategoryId] = useState<number | null>(null);
+  const [pickingDate, setPickingDate] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -59,6 +63,7 @@ export default function AddScreen() {
         const tx = await getTransaction(editingId);
         if (cancelled || !tx) return;
         setKind(tx.kind);
+        setIsSavings(tx.isSavings);
         setDigits(String(tx.amount));
         setNote(tx.note);
         setCategoryId(tx.categoryId);
@@ -94,13 +99,11 @@ export default function AddScreen() {
 
   const today = todayISO();
   const yesterday = addDays(today, -1);
+  const isCustomDate = localDate !== today && localDate !== yesterday;
   const dateOptions = [
     { value: today, label: 'Hari ini' },
     { value: yesterday, label: 'Kemarin' },
   ];
-  if (!dateOptions.some((option) => option.value === localDate)) {
-    dateOptions.push({ value: localDate, label: formatDayMonth(localDate) });
-  }
 
   function pickDate(date: ISODate) {
     setLocalDate(date);
@@ -119,6 +122,11 @@ export default function AddScreen() {
     });
   }
 
+  function close() {
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  }
+
   async function save() {
     if (!canSave) return;
     setSaving(true);
@@ -127,7 +135,7 @@ export default function AddScreen() {
       const payload = {
         kind,
         amount,
-        categoryId: isIncome ? null : categoryId,
+        categoryId: isIncome || isSavings ? null : categoryId,
         note: cleanNote,
         localDate,
         occurredAt,
@@ -138,7 +146,8 @@ export default function AddScreen() {
       } else {
         await addTransaction(payload);
       }
-      router.back();
+      void refreshBudgetWidget();
+      close();
     } finally {
       setSaving(false);
     }
@@ -148,11 +157,11 @@ export default function AddScreen() {
     <SafeAreaView edges={['top', 'bottom']} style={styles.safe}>
       <ScreenBody style={styles.container}>
         <View style={styles.header}>
-          <Pressable accessibilityRole="button" onPress={() => router.back()} hitSlop={space.md}>
+          <Pressable accessibilityRole="button" onPress={close} hitSlop={space.md}>
             <Text style={styles.cancel}>Batal</Text>
           </Pressable>
           <Text style={styles.label}>
-            {editingId ? 'Ubah' : isIncome ? 'Pemasukan' : 'Pengeluaran'}
+            {isSavings ? 'Tabungan' : editingId ? 'Ubah' : isIncome ? 'Pemasukan' : 'Pengeluaran'}
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -164,24 +173,32 @@ export default function AddScreen() {
           </Pressable>
         </View>
 
-        <View style={styles.segment}>
-          {(['expense', 'income'] as const).map((value) => {
-            const selected = value === kind;
-            return (
-              <Pressable
-                key={value}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                onPress={() => setKind(value)}
-                style={[styles.segmentItem, selected && styles.segmentItemSelected]}
-              >
-                <Text style={[styles.segmentText, selected && styles.segmentTextSelected]}>
-                  {value === 'expense' ? 'Pengeluaran' : 'Pemasukan'}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        {isSavings ? (
+          <Text style={styles.savingsBanner}>
+            {isIncome
+              ? 'Penarikan dari tabungan · menambah sisa minggu'
+              : 'Setoran ke tabungan · mengurangi sisa minggu'}
+          </Text>
+        ) : (
+          <View style={styles.segment}>
+            {(['expense', 'income'] as const).map((value) => {
+              const selected = value === kind;
+              return (
+                <Pressable
+                  key={value}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => setKind(value)}
+                  style={[styles.segmentItem, selected && styles.segmentItemSelected]}
+                >
+                  <Text style={[styles.segmentText, selected && styles.segmentTextSelected]}>
+                    {value === 'expense' ? 'Pengeluaran' : 'Pemasukan'}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
 
         <View style={styles.dateRow}>
           <Text style={styles.label}>Tanggal</Text>
@@ -202,6 +219,17 @@ export default function AddScreen() {
                 </Pressable>
               );
             })}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Pilih tanggal lain"
+              accessibilityState={{ selected: isCustomDate }}
+              onPress={() => setPickingDate(true)}
+              style={[styles.dateChip, isCustomDate && styles.dateChipSelected]}
+            >
+              <Text style={[styles.dateChipText, isCustomDate && styles.dateChipTextSelected]}>
+                {isCustomDate ? formatDayMonth(localDate) : 'Pilih…'}
+              </Text>
+            </Pressable>
           </View>
         </View>
 
@@ -216,7 +244,7 @@ export default function AddScreen() {
             </Text>
           </View>
 
-          {isIncome ? (
+          {isSavings ? null : isIncome ? (
             <Text style={styles.incomeHint}>
               Pemasukan menambah budget minggu ini, sisanya ikut terbawa ke minggu depan.
             </Text>
@@ -248,7 +276,13 @@ export default function AddScreen() {
           <TextInput
             value={note}
             onChangeText={setNote}
-            placeholder={isIncome ? 'Sumber (gaji, bonus, …)' : 'Catatan (opsional)'}
+            placeholder={
+              isSavings
+                ? 'Catatan tabungan (opsional)'
+                : isIncome
+                  ? 'Sumber (gaji, bonus, …)'
+                  : 'Catatan (opsional)'
+            }
             placeholderTextColor={colors.ink3}
             style={styles.note}
             maxLength={120}
@@ -258,6 +292,19 @@ export default function AddScreen() {
 
         <MoneyPad onDigit={handleDigit} />
       </ScreenBody>
+
+      {pickingDate ? (
+        <DatePicker
+          title="Pilih tanggal"
+          value={localDate}
+          maxDate={today}
+          onCancel={() => setPickingDate(false)}
+          onSelect={(date) => {
+            setPickingDate(false);
+            pickDate(date);
+          }}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -323,6 +370,11 @@ const useStyles = makeThemedStyles((c: Palette) =>
     segmentTextSelected: {
       color: c.ink,
       fontWeight: '600',
+    },
+    savingsBanner: {
+      ...type.meta,
+      color: c.ink2,
+      marginTop: space.md,
     },
     dateRow: {
       marginTop: space.md,

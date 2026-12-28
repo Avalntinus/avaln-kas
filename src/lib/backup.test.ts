@@ -129,4 +129,51 @@ describe('parseBackup', () => {
     data.transactions[0].amount = 15000.6;
     expect(parseBackup(JSON.stringify(data)).transactions[0].amount).toBe(15001);
   });
+
+  it('menerima lastSweepPeriod bulanan (YYYY-MM) dan mingguan (YYYY-MM-DD)', () => {
+    const monthly = valid();
+    const monthlyJson = JSON.stringify({
+      ...monthly,
+      settings: {
+        ...monthly.settings,
+        savingsSweepCycle: 'month',
+        lastSweepPeriod: '2026-11',
+      },
+    });
+    expect(parseBackup(monthlyJson).settings.lastSweepPeriod).toBe('2026-11');
+
+    const weeklyJson = JSON.stringify({
+      ...monthly,
+      settings: {
+        ...monthly.settings,
+        savingsSweepCycle: 'week',
+        lastSweepPeriod: '2026-11-16',
+      },
+    });
+    expect(parseBackup(weeklyJson).settings.lastSweepPeriod).toBe('2026-11-16');
+    expect(parseBackup(weeklyJson).settings.savingsSweepCycle).toBe('week');
+
+    const invalidJson = JSON.stringify({
+      ...monthly,
+      settings: {
+        ...monthly.settings,
+        lastSweepPeriod: 'minggu-lalu',
+      },
+    });
+    expect(parseBackup(invalidJson).settings.lastSweepPeriod).toBeNull();
+  });
+
+  it('menerima startedOn valid dan membiarkan undefined untuk backup lama', () => {
+    const base = valid();
+    expect(parseBackup(JSON.stringify(base)).settings.startedOn).toBeUndefined();
+
+    const withStartedOn = JSON.stringify({
+      ...base,
+      settings: {
+        ...base.settings,
+        startedOn: '2026-10-01',
+      },
+    });
+    expect(parseBackup(withStartedOn).settings.startedOn).toBe('2026-10-01');
+  });
 });

@@ -1,8 +1,14 @@
-import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { getIncomeBetween, getSettings, getSpendByDate, resolveRolloverIn } from '@/db/repo';
+import {
+  getEarliestTransactionDate,
+  getIncomeBetween,
+  getSettings,
+  getSpendByDate,
+  resolveRolloverIn,
+} from '@/db/repo';
 import { addDays, dayName, formatDayMonth, startOfWeek, todayISO, type ISODate } from '@/lib/date';
 import { formatRp, formatSignedRp } from '@/lib/money';
 import {
@@ -16,59 +22,70 @@ import {
 } from '@/logic/rollover';
 import { closePastWeeks } from '@/logic/weeks';
 import { makeThemedStyles } from '@/theme/theme';
-import { size, space, type, type Palette } from '@/theme/tokens';
+import { radius, size, space, type, type Palette } from '@/theme/tokens';
 import { AmountText } from '@/ui/amount-text';
 import { Meter } from '@/ui/meter';
 import { Screen } from '@/ui/screen';
 
 export default function WeekScreen() {
   const styles = useStyles();
+  const [offset, setOffset] = useState(0);
+  const [canPrev, setCanPrev] = useState(false);
   const [week, setWeek] = useState<WeekComputation | null>(null);
   const [today, setToday] = useState<ISODate>(todayISO());
 
-  useEffect(() => {
-    let cancelled = false;
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
 
-    (async () => {
-      const current = todayISO();
-      const saved = await getSettings();
-      const settings: BudgetSettings = {
-        dailyTarget: saved.dailyTarget,
-        weeklyBudget: saved.weeklyBudget,
-        weekStart: saved.weekStart as WeekStartDay,
-        debtFloor: saved.debtFloor,
-        startedOn: saved.startedOn,
+      (async () => {
+        const current = todayISO();
+        const saved = await getSettings();
+        const settings: BudgetSettings = {
+          dailyTarget: saved.dailyTarget,
+          weeklyBudget: saved.weeklyBudget,
+          weekStart: saved.weekStart as WeekStartDay,
+          debtFloor: saved.debtFloor,
+          startedOn: saved.startedOn,
+        };
+
+        await closePastWeeks(settings, current);
+
+        const currentWeekStart = startOfWeek(current, settings.weekStart);
+        const targetWeekStart = addDays(currentWeekStart, offset * 7);
+        const targetWeekEnd = addDays(targetWeekStart, 6);
+
+        const [spendByDate, income, rolloverIn, earliestTx] = await Promise.all([
+          getSpendByDate(targetWeekStart, targetWeekEnd),
+          getIncomeBetween(targetWeekStart, targetWeekEnd),
+          resolveRolloverIn(targetWeekStart),
+          getEarliestTransactionDate(),
+        ]);
+
+        const startedWeek = startOfWeek(saved.startedOn, settings.weekStart);
+        const earliestWeek = earliestTx ? startOfWeek(earliestTx, settings.weekStart) : startedWeek;
+        const minWeekStart = earliestWeek < startedWeek ? earliestWeek : startedWeek;
+
+        if (cancelled) return;
+        setToday(current);
+        setCanPrev(targetWeekStart > minWeekStart);
+        setWeek(
+          computeWeek({
+            weekStartDate: targetWeekStart,
+            budget: settings.weeklyBudget,
+            rolloverIn,
+            income,
+            spendByDate,
+            debtFloor: settings.debtFloor,
+          }),
+        );
+      })();
+
+      return () => {
+        cancelled = true;
       };
-
-      await closePastWeeks(settings, current);
-
-      const weekStart = startOfWeek(current, settings.weekStart);
-      const weekEnd = addDays(weekStart, 6);
-
-      const [spendByDate, income, rolloverIn] = await Promise.all([
-        getSpendByDate(weekStart, weekEnd),
-        getIncomeBetween(weekStart, weekEnd),
-        resolveRolloverIn(weekStart),
-      ]);
-
-      if (cancelled) return;
-      setToday(current);
-      setWeek(
-        computeWeek({
-          weekStartDate: weekStart,
-          budget: settings.weeklyBudget,
-          rolloverIn,
-          income,
-          spendByDate,
-          debtFloor: settings.debtFloor,
-        }),
-      );
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    }, [offset]),
+  );
 
   if (!week) {
     return (
@@ -91,11 +108,35 @@ export default function WeekScreen() {
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
-        <Text style={styles.range}>
-          {`${formatDayMonth(week.weekStart)} – ${formatDayMonth(week.weekEnd)}`}
-        </Text>
+        <View style={styles.weekNav}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Minggu sebelumnya"
+            onPress={() => canPrev && setOffset((value) => value - 1)}
+            disabled={!canPrev}
+            hitSlop={space.md}
+            style={styles.navButton}
+          >
+            <Text style={[styles.navText, !canPrev && styles.navDisabled]}>‹</Text>
+          </Pressable>
+          <Text style={styles.range}>
+            {`${formatDayMonth(week.weekStart)} – ${formatDayMonth(week.weekEnd)}`}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Minggu berikutnya"
+            onPress={() => setOffset((value) => Math.min(0, value + 1))}
+            disabled={offset >= 0}
+            hitSlop={space.md}
+            style={styles.navButton}
+          >
+            <Text style={[styles.navText, offset >= 0 && styles.navDisabled]}>›</Text>
+          </Pressable>
+        </View>
 
-        <Text style={[styles.label, styles.heroLabel]}>Sisa minggu</Text>
+        <Text style={[styles.label, styles.heroLabel]}>
+          {offset === 0 ? 'Sisa minggu ini' : 'Sisa akhir minggu'}
+        </Text>
         <AmountText
           value={week.remaining}
           variant="display"
@@ -142,7 +183,9 @@ export default function WeekScreen() {
         <View style={styles.divider} />
 
         <View style={styles.footerRow}>
-          <Text style={styles.footerLabel}>Dibawa ke minggu depan</Text>
+          <Text style={styles.footerLabel}>
+            {offset === 0 ? 'Dibawa ke minggu depan' : 'Dibawa ke minggu berikutnya'}
+          </Text>
           <AmountText
             value={week.rolloverOut}
             variant="meta"
@@ -246,10 +289,30 @@ const useStyles = makeThemedStyles((c: Palette) =>
     content: {
       paddingBottom: space.huge,
     },
-    range: {
-      ...type.meta,
-      color: c.ink3,
+    weekNav: {
       marginTop: space.md,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    navButton: {
+      width: size.touch,
+      height: size.touch,
+      borderRadius: radius.full,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    navText: {
+      ...type.title,
+      color: c.ink2,
+      lineHeight: 28,
+    },
+    navDisabled: {
+      color: c.ink3,
+    },
+    range: {
+      ...type.body,
+      color: c.ink,
     },
     heroLabel: {
       marginTop: space.lg,

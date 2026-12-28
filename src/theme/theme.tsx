@@ -25,6 +25,8 @@ interface ThemeContextValue {
   mode: ThemeMode;
   resolved: ResolvedTheme;
   setMode: (mode: ThemeMode) => void;
+  /** Perbarui state tema di memori (mis. setelah import backup) tanpa menulis ulang DB. */
+  syncMode: (mode: ThemeMode) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -63,9 +65,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const syncMode = useCallback((next: ThemeMode) => {
+    setModeState(next);
+  }, []);
+
   const value = useMemo(
-    () => ({ colors, mode, resolved, setMode }),
-    [colors, mode, resolved, setMode],
+    () => ({ colors, mode, resolved, setMode, syncMode }),
+    [colors, mode, resolved, setMode, syncMode],
   );
 
   if (!ready) {

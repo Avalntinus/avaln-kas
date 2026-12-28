@@ -14,6 +14,7 @@ import {
 import { AiError, parseWithGemini } from '@/ai/gemini';
 import { getAiKey } from '@/ai/key';
 import { addTransaction, listCategories, type Category } from '@/db/repo';
+import { refreshBudgetWidget } from '@/features/widget/refresh';
 import { addDays, formatDayMonth, todayISO, type ISODate } from '@/lib/date';
 import { parseQuickAdd, type QuickParse } from '@/logic/quick-add';
 import { makeThemedStyles, useTheme } from '@/theme/theme';
@@ -105,6 +106,7 @@ export default function QuickScreen() {
         note: result.note,
         localDate: result.date,
       });
+      void refreshBudgetWidget();
       router.back();
     } finally {
       setSaving(false);

@@ -26,10 +26,18 @@ export async function closePastWeeks(settings: BudgetSettings, today: ISODate): 
     notBefore: settings.startedOn ? startOfWeek(settings.startedOn, settings.weekStart) : undefined,
   });
 
+  // Kumpulkan minggu yang belum dibekukan dari terbaru mundur sampai ketemu yang
+  // sudah closed, lalu proses secara kronologis (terlama -> terbaru) supaya
+  // rantai rolloverIn selalu membaca rolloverOut minggu sebelumnya.
+  const pending: ISODate[] = [];
   for (const weekStart of weeks) {
     const existing = await getWeekRow(weekStart);
     if (existing?.closed) break;
+    pending.push(weekStart);
+  }
+  pending.reverse();
 
+  for (const weekStart of pending) {
     const previous = await getWeekRow(addDays(weekStart, -7));
     const rolloverIn = previous?.rolloverOut ?? 0;
     const end = addDays(weekStart, 6);

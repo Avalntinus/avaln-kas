@@ -5,7 +5,7 @@ import { BUDGET_WIDGET_NAME } from './constants';
 import { loadWidgetData, type WidgetData } from './data';
 import { getWidgetHidden, setWidgetHidden } from './prefs';
 
-const EMPTY: WidgetData = { sisaHariIni: 0, sisaMinggu: 0 };
+const EMPTY: WidgetData = { sisaHariIni: 0, sisaMinggu: 0, dayRatio: 0, dayZone: 'accent' };
 
 function render(
   props: WidgetTaskHandlerProps,

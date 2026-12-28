@@ -3,6 +3,7 @@ import type { Transaction } from '../db/repo';
 export interface CategoryTotal {
   name: string;
   amount: number;
+  count: number;
 }
 
 export interface MonthSummary {
@@ -18,6 +19,13 @@ export interface MonthSummary {
   categories: CategoryTotal[];
 }
 
+export interface MonthDelta {
+  /** current − previous (positif = pengeluaran naik, negatif = turun). */
+  diff: number;
+  /** Persentase bulat dibanding bulan sebelumnya. */
+  percent: number;
+}
+
 export function summarizeMonth(
   rows: readonly Pick<Transaction, 'kind' | 'amount' | 'isSavings' | 'categoryName'>[],
 ): MonthSummary {
@@ -26,7 +34,7 @@ export function summarizeMonth(
   let savedIn = 0;
   let savedOut = 0;
   let count = 0;
-  const byCategory = new Map<string, number>();
+  const byCategory = new Map<string, { amount: number; count: number }>();
 
   for (const row of rows) {
     count += 1;
@@ -40,14 +48,20 @@ export function summarizeMonth(
     if (row.kind === 'expense') {
       expense += row.amount;
       const name = row.categoryName ?? 'Tanpa kategori';
-      byCategory.set(name, (byCategory.get(name) ?? 0) + row.amount);
+      const entry = byCategory.get(name);
+      if (entry) {
+        entry.amount += row.amount;
+        entry.count += 1;
+      } else {
+        byCategory.set(name, { amount: row.amount, count: 1 });
+      }
     } else {
       income += row.amount;
     }
   }
 
   const categories = [...byCategory.entries()]
-    .map(([name, amount]) => ({ name, amount }))
+    .map(([name, entry]) => ({ name, amount: entry.amount, count: entry.count }))
     .sort((a, b) => b.amount - a.amount);
 
   return {
@@ -59,4 +73,27 @@ export function summarizeMonth(
     count,
     categories,
   };
+}
+
+/**
+ * Selisih pengeluaran bulan ini vs bulan sebelumnya.
+ * Mengembalikan null bila bulan sebelumnya belum punya pengeluaran.
+ */
+export function monthExpenseDelta(current: number, previous: number): MonthDelta | null {
+  if (!Number.isFinite(previous) || previous <= 0) return null;
+  const diff = Math.round(current) - Math.round(previous);
+  const percent = Math.round((diff / previous) * 100);
+  return { diff, percent };
+}
+
+/** Ambil daftar transaksi pengeluaran konsumsi yang masuk kategori `categoryName`. */
+export function transactionsInCategory<
+  T extends Pick<Transaction, 'kind' | 'isSavings' | 'categoryName'>,
+>(rows: readonly T[], categoryName: string): T[] {
+  return rows.filter(
+    (row) =>
+      row.kind === 'expense' &&
+      !row.isSavings &&
+      (row.categoryName ?? 'Tanpa kategori') === categoryName,
+  );
 }

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { addTransaction, updateSettings } from '@/db/repo';
+import { refreshBudgetWidget } from '@/features/widget/refresh';
 import { formatShortDate, todayISO } from '@/lib/date';
 import { formatRp } from '@/lib/money';
 import { useSavingsData } from '@/features/savings/use-savings-data';
@@ -84,6 +85,7 @@ export default function SavingsScreen() {
     });
     setEditor(null);
     refresh();
+    void refreshBudgetWidget();
   }
 
   async function clearTarget() {
@@ -163,13 +165,22 @@ export default function SavingsScreen() {
                 <Text style={styles.link}>Sesuaikan saldo</Text>
               </Pressable>
               {savingsTarget > 0 ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => void clearTarget()}
-                  hitSlop={space.sm}
-                >
-                  <Text style={styles.linkMuted}>Hapus target</Text>
-                </Pressable>
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setEditor('target')}
+                    hitSlop={space.sm}
+                  >
+                    <Text style={styles.link}>Ubah target</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void clearTarget()}
+                    hitSlop={space.sm}
+                  >
+                    <Text style={styles.linkMuted}>Hapus target</Text>
+                  </Pressable>
+                </>
               ) : (
                 <Pressable
                   accessibilityRole="button"
@@ -190,7 +201,11 @@ export default function SavingsScreen() {
 
             {moves.length === 0 ? (
               <Text style={styles.empty}>
-                Belum ada perpindahan. Sisa bulan akan disapu otomatis pada awal bulan.
+                {!sweepEnabled
+                  ? 'Belum ada perpindahan. Gunakan Sisihkan untuk menyisihkan sisa minggu.'
+                  : sweepCycle === 'week'
+                    ? 'Belum ada perpindahan. Sisa minggu akan disapu otomatis saat minggu berganti.'
+                    : `Belum ada perpindahan. Sisa bulanan akan disapu otomatis tiap tanggal ${sweepDay}.`}
               </Text>
             ) : (
               moves.map((move, index) => {

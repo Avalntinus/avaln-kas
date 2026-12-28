@@ -25,6 +25,8 @@ export interface BackupSettings {
   savingsOffset: number;
   savingsTarget: number;
   /** Opsional: backup lama belum punya field ini. */
+  startedOn?: string;
+  /** Opsional: backup lama belum punya field ini. */
   savingsSweepDay?: number;
   /** Opsional: 'week' | 'month'; backup lama dianggap bulanan. */
   savingsSweepCycle?: 'week' | 'month';
@@ -111,8 +113,15 @@ export function parseBackup(input: string): BackupFile {
 
   const savingsEnabled = settings.savingsEnabled !== false;
   const lastRaw = settings.lastSweepPeriod;
+  // Bulanan memakai YYYY-MM; mingguan (DB v9) memakai YYYY-MM-DD.
   const lastSweepPeriod =
-    typeof lastRaw === 'string' && /^\d{4}-\d{2}$/.test(lastRaw) ? lastRaw : null;
+    typeof lastRaw === 'string' && (/^\d{4}-\d{2}$/.test(lastRaw) || isISODate(lastRaw))
+      ? lastRaw
+      : null;
+
+  const startedOnRaw = settings.startedOn;
+  const startedOn =
+    typeof startedOnRaw === 'string' && isISODate(startedOnRaw) ? startedOnRaw : undefined;
 
   const readInt = (value: unknown, fallback = 0): number =>
     typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback;
@@ -189,6 +198,7 @@ export function parseBackup(input: string): BackupFile {
       themeMode,
       savingsEnabled,
       lastSweepPeriod,
+      startedOn,
       savingsOffset,
       savingsTarget,
       savingsSweepDay,

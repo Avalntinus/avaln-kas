@@ -183,12 +183,22 @@ export default function HomeScreen() {
                 ]}
               >
                 <Text style={styles.rowNote} numberOfLines={1}>
-                  {tx.kind === 'income' ? `Masuk · ${transactionLabel(tx)}` : transactionLabel(tx)}
+                  {tx.kind === 'income' && !tx.isSavings
+                    ? `Masuk · ${transactionLabel(tx)}`
+                    : transactionLabel(tx)}
                 </Text>
                 <AmountText
                   value={tx.amount}
                   variant="body"
-                  tone={tx.kind === 'income' ? 'accent' : 'default'}
+                  tone={
+                    tx.isSavings
+                      ? tx.kind === 'income'
+                        ? 'accent'
+                        : 'muted'
+                      : tx.kind === 'income'
+                        ? 'accent'
+                        : 'default'
+                  }
                   signed={tx.kind === 'income'}
                 />
               </Pressable>

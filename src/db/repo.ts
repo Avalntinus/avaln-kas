@@ -40,6 +40,15 @@ export interface Category {
 
 export type TransactionKind = 'expense' | 'income';
 
+export type HistoryKindFilter = 'all' | 'expense' | 'income' | 'savings';
+
+export interface TransactionQuery {
+  search?: string;
+  kind?: HistoryKindFilter;
+  categoryId?: number | null;
+  limit: number;
+}
+
 export interface Transaction {
   id: number;
   kind: TransactionKind;
@@ -375,24 +384,18 @@ export async function updateTransaction(
   if (columns.length === 0) return;
 
   const db = await getDb();
-  values.push(id);
-  await db.runAsync(`UPDATE transactions SET ${columns.join(', ')} WHERE id = ?`, values);
-
-  // Tanggal bisa ikut berubah; pakai tanggal lama dan baru untuk invalidasi.
-  const dates = new Set<string>();
+  // Baca tanggal lama SEBELUM update supaya minggu asal juga ter-invalidasi saat tanggal dipindah.
   const old = await db.getFirstAsync<{ local_date: string }>(
     'SELECT local_date FROM transactions WHERE id = ?',
     id,
   );
+
+  values.push(id);
+  await db.runAsync(`UPDATE transactions SET ${columns.join(', ')} WHERE id = ?`, values);
+
+  const dates = new Set<string>();
   if (old) dates.add(old.local_date);
   if (patch.localDate) dates.add(patch.localDate);
-
-  // patch.localDate sudah tersimpan, jadi baca ulang untuk memastikan.
-  const current = await db.getFirstAsync<{ local_date: string }>(
-    'SELECT local_date FROM transactions WHERE id = ?',
-    id,
-  );
-  if (current) dates.add(current.local_date);
 
   for (const date of dates) await invalidateWeeksFrom(date);
 }
@@ -444,6 +447,49 @@ export async function listRecentTransactions(limit = 50): Promise<Transaction[]>
   const db = await getDb();
   const rows = await db.getAllAsync<TransactionRow>(`${SELECT_TX} ${ORDER_TX} LIMIT ?`, limit);
   return rows.map(mapTransaction);
+}
+
+/**
+ * Query riwayat fleksibel (pencarian teks, filter jenis & kategori, paginasi tanpa batas hari).
+ * Mengambil `limit + 1` baris untuk mendeteksi apakah masih ada halaman berikutnya.
+ */
+export async function queryTransactions(
+  query: TransactionQuery,
+): Promise<{ items: Transaction[]; hasMore: boolean }> {
+  const db = await getDb();
+  const where: string[] = [];
+  const params: (string | number)[] = [];
+
+  const kind = query.kind ?? 'all';
+  if (kind === 'expense') {
+    where.push(`t.kind = 'expense' AND t.is_savings = 0`);
+  } else if (kind === 'income') {
+    where.push(`t.kind = 'income' AND t.is_savings = 0`);
+  } else if (kind === 'savings') {
+    where.push(`t.is_savings = 1`);
+  }
+
+  if (query.categoryId !== undefined && query.categoryId !== null) {
+    where.push('t.category_id = ?');
+    params.push(query.categoryId);
+  }
+
+  const keyword = (query.search ?? '').trim().toLowerCase();
+  if (keyword !== '') {
+    where.push(`(INSTR(LOWER(t.note), ?) > 0 OR INSTR(LOWER(COALESCE(c.name, '')), ?) > 0)`);
+    params.push(keyword, keyword);
+  }
+
+  const limit = Math.max(1, Math.round(query.limit));
+  const clause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+  const rows = await db.getAllAsync<TransactionRow>(
+    `${SELECT_TX} ${clause} ORDER BY t.local_date DESC, t.occurred_at DESC, t.id DESC LIMIT ?`,
+    [...params, limit + 1],
+  );
+
+  const hasMore = rows.length > limit;
+  const sliced = hasMore ? rows.slice(0, limit) : rows;
+  return { items: sliced.map(mapTransaction), hasMore };
 }
 
 export async function countTransactions(): Promise<number> {
@@ -576,6 +622,7 @@ export async function exportBackup(): Promise<BackupFile> {
       weekStart: settings.weekStart,
       debtFloor: settings.debtFloor,
       themeMode: settings.themeMode,
+      startedOn: settings.startedOn,
       savingsEnabled: settings.savingsEnabled,
       lastSweepPeriod: settings.lastSweepPeriod,
       savingsOffset: settings.savingsOffset,
@@ -603,19 +650,37 @@ export async function exportBackup(): Promise<BackupFile> {
 export async function importBackup(backup: BackupFile): Promise<{ transactions: number }> {
   const db = await getDb();
 
-  await db.withTransactionAsync(async () => {
-    await db.execAsync('DELETE FROM transactions; DELETE FROM weeks;');
+  // Backup lama belum menyimpan startedOn: turunkan dari tanggal transaksi tertua
+  // agar rollover historis tidak terpotong di perangkat baru.
+  let earliestDate: ISODate | null = null;
+  for (const tx of backup.transactions) {
+    if (earliestDate === null || tx.localDate < earliestDate) earliestDate = tx.localDate;
+  }
+  const startedOn = backup.settings.startedOn ?? earliestDate ?? todayISO();
 
-    const names = new Set<string>(backup.categories);
-    for (const tx of backup.transactions) {
-      if (tx.category) names.add(tx.category);
+  await db.withTransactionAsync(async () => {
+    await db.execAsync('DELETE FROM transactions; DELETE FROM weeks; DELETE FROM categories;');
+
+    const names: string[] = [];
+    const seen = new Set<string>();
+    for (const name of backup.categories) {
+      if (!seen.has(name)) {
+        seen.add(name);
+        names.push(name);
+      }
     }
-    for (const name of names) {
+    for (const tx of backup.transactions) {
+      if (tx.category && !seen.has(tx.category)) {
+        seen.add(tx.category);
+        names.push(tx.category);
+      }
+    }
+    for (let index = 0; index < names.length; index += 1) {
       await db.runAsync(
-        'INSERT OR IGNORE INTO categories (name, icon, sort) VALUES (?, ?, ?)',
-        name,
+        'INSERT INTO categories (name, icon, sort) VALUES (?, ?, ?)',
+        names[index],
         'tag',
-        100,
+        index + 1,
       );
     }
 
@@ -645,6 +710,7 @@ export async function importBackup(backup: BackupFile): Promise<{ transactions: 
     await db.runAsync(
       `UPDATE settings
           SET daily_target = ?, weekly_budget = ?, week_start = ?, debt_floor = ?,
+              onboarded = 1, started_on = ?,
               theme_mode = ?, savings_enabled = ?, last_sweep_period = ?,
               savings_offset = ?, savings_target = ?, savings_sweep_day = ?,
               savings_sweep_cycle = ?
@@ -653,6 +719,7 @@ export async function importBackup(backup: BackupFile): Promise<{ transactions: 
       backup.settings.weeklyBudget,
       backup.settings.weekStart,
       backup.settings.debtFloor,
+      startedOn,
       backup.settings.themeMode,
       backup.settings.savingsEnabled ? 1 : 0,
       backup.settings.lastSweepPeriod,
