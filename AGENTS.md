@@ -4,7 +4,7 @@ Ketentuan kerja untuk **semua** agent AI (Antigravity, OpenCode, Copilot, Cursor
 File ini otomatis dibaca agent. Baca sampai habis sebelum mengubah kode.
 
 Nama app: **Avaln Kas** · Terakhir diperbarui: 2026-12-28
-Status: **v0.8.0 aktif — DB v9, 104 test hijau (termasuk integrasi SQLite), Batch 1 & 2 siap**
+Status: **v0.9.0 aktif — DB v9, 104 test hijau (termasuk integrasi SQLite), Batch 1 & 2 siap**
 
 ---
 
